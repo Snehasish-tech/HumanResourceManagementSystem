@@ -1,56 +1,23 @@
-import { ReactNode, useEffect, useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
+import { ReactNode } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { getSession, DemoRole } from '../lib/demoAuth';
 
 interface ProtectedRouteProps {
   children: ReactNode;
+  role?: DemoRole;
 }
 
-const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
-  const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
+const ProtectedRoute = ({ children, role }: ProtectedRouteProps) => {
   const location = useLocation();
+  const session = getSession();
 
-  useEffect(() => {
-    const checkUser = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
+  if (!session) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
 
-      if (!session) {
-        navigate('/login', { state: { from: location }, replace: true });
-        return;
-      }
-
-      const { data: employee, error } = await supabase
-        .from('employees')
-        .select('must_change_password')
-        .eq('id', session.user.id)
-        .single();
-
-      if (error || !employee) {
-        await supabase.auth.signOut();
-        navigate('/login', { replace: true });
-        return;
-      }
-
-      if (employee.must_change_password && location.pathname !== '/set-password') {
-        navigate('/set-password', { replace: true });
-      } else {
-        setLoading(false);
-      }
-    };
-
-    checkUser();
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!session) {
-        navigate('/login', { replace: true });
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, [navigate, location]);
-
-  if (loading) return <div>Loading...</div>; // Or a spinner component
+  if (role && session.role !== role) {
+    return <Navigate to={session.role === 'admin' ? '/admin' : '/employee'} replace />;
+  }
 
   return <>{children}</>;
 };

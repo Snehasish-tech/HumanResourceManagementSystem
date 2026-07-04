@@ -18,7 +18,7 @@ const Header = () => {
 
         <div className="cta-row">
           <Link className="btn-light" to="/login">Login</Link>
-          <Link className="btn-main" to="/registration">Get Started</Link>
+          <Link className="btn-main" to="/login">Get Started</Link>
         </div>
       </div>
     </header>

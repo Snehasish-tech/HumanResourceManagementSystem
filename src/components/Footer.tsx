@@ -19,7 +19,7 @@ const Footer = () => {
             <ul className="footer-nav">
               <li><Link to="#features">Key Features</Link></li>
               <li><Link to="/login">Sign In</Link></li>
-              <li><Link to="/registration">Sign Up</Link></li>
+              <li><Link to="/login">Sign Up</Link></li>
             </ul>
           </div>
           <div className="footer-col">

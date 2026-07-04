@@ -1,175 +1,80 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
-import type { Employee } from '../types';
+import { getSession, signOut } from '../lib/demoAuth';
 import './Dashboard.css';
+
+type Status = 'green' | 'yellow' | 'red';
+
+interface DemoEmployee {
+  id: string;
+  name: string;
+  jobPosition: string;
+  department: string;
+  email: string;
+  status: Status;
+}
+
+const INITIAL_EMPLOYEES: DemoEmployee[] = [
+  { id: '1', name: 'Riya Das', jobPosition: 'Software Engineer', department: 'Engineering', email: 'riya@hrms.demo', status: 'green' },
+  { id: '2', name: 'Amit Roy', jobPosition: 'Product Designer', department: 'Design', email: 'amit@hrms.demo', status: 'green' },
+  { id: '3', name: 'Priya Sharma', jobPosition: 'QA Analyst', department: 'Engineering', email: 'priya@hrms.demo', status: 'yellow' },
+  { id: '4', name: 'Rahul Ghosh', jobPosition: 'Sales Executive', department: 'Sales', email: 'rahul@hrms.demo', status: 'green' },
+  { id: '5', name: 'Sneha Bose', jobPosition: 'HR Associate', department: 'Human Resources', email: 'sneha@hrms.demo', status: 'red' },
+  { id: '6', name: 'Vikram Nair', jobPosition: 'DevOps Engineer', department: 'Engineering', email: 'vikram@hrms.demo', status: 'yellow' },
+];
 
 type EmployeeForm = {
   fullName: string;
   email: string;
-  phone: string;
   jobPosition: string;
   department: string;
-  location: string;
 };
 
-type EmployeeWithStatus = Employee & {
-  statusToday: 'green' | 'yellow' | 'airplane';
-};
-
-const initialForm: EmployeeForm = {
-  fullName: '',
-  email: '',
-  phone: '',
-  jobPosition: '',
-  department: '',
-  location: '',
-};
-
-const formatDateKey = (date = new Date()) => {
-  const year = date.getFullYear();
-  const month = `${date.getMonth() + 1}`.padStart(2, '0');
-  const day = `${date.getDate()}`.padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
+const initialForm: EmployeeForm = { fullName: '', email: '', jobPosition: '', department: '' };
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
-  const [me, setMe] = useState<Employee | null>(null);
-  const [employees, setEmployees] = useState<EmployeeWithStatus[]>([]);
+  const me = getSession();
+  const [employees, setEmployees] = useState<DemoEmployee[]>(INITIAL_EMPLOYEES);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [showAddEmployee, setShowAddEmployee] = useState(false);
   const [employeeForm, setEmployeeForm] = useState(initialForm);
-  const [creating, setCreating] = useState(false);
-  const [createdCredentials, setCreatedCredentials] = useState<{ loginId: string; tempPassword: string } | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-
-  useEffect(() => {
-    const loadDashboard = async () => {
-      setLoading(true);
-      setError(null);
-
-      try {
-        const { data: authData } = await supabase.auth.getUser();
-        const userId = authData.user?.id;
-
-        if (!userId) {
-          throw new Error('No active session found.');
-        }
-
-        const employeeTable = supabase.from('employees') as any;
-        const attendanceTable = supabase.from('attendance') as any;
-
-        const { data: meData, error: meError } = await employeeTable
-          .select('*')
-          .eq('id', userId)
-          .single();
-
-        if (meError || !meData) {
-          throw new Error('Could not load your profile.');
-        }
-
-        setMe(meData);
-
-        const { data: employeeRows, error: employeeError } = await employeeTable
-          .select('*')
-          .eq('company_id', meData.company_id)
-          .order('created_at', { ascending: false });
-
-        if (employeeError || !employeeRows) {
-          throw new Error('Could not load employees.');
-        }
-
-        const today = formatDateKey();
-        const { data: attendanceRows } = await attendanceTable
-          .select('employee_id, check_in, check_out, attendance_date')
-          .eq('attendance_date', today);
-
-        const attendanceByEmployee = new Map<string, { check_in: string | null; check_out: string | null }>();
-        (attendanceRows ?? []).forEach((row: { employee_id: string; check_in: string | null; check_out: string | null }) => {
-          attendanceByEmployee.set(row.employee_id, { check_in: row.check_in, check_out: row.check_out });
-        });
-
-        setEmployees(
-          (employeeRows ?? []).map((employee: Employee) => {
-            const todayAttendance = attendanceByEmployee.get(employee.id);
-            const statusToday: EmployeeWithStatus['statusToday'] = todayAttendance
-              ? todayAttendance.check_out
-                ? 'yellow'
-                : 'green'
-              : 'yellow';
-
-            return {
-              ...employee,
-              statusToday,
-            };
-          }),
-        );
-      } catch (loadError: any) {
-        setError(loadError?.message ?? 'Failed to load dashboard.');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    void loadDashboard();
-  }, []);
 
   const filteredEmployees = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    if (!needle) {
-      return employees;
-    }
-
-    return employees.filter((employee) => {
-      const fullName = `${employee.first_name} ${employee.last_name}`.toLowerCase();
-      return fullName.includes(needle) || employee.login_id.toLowerCase().includes(needle);
-    });
+    if (!needle) return employees;
+    return employees.filter(
+      (e) =>
+        e.name.toLowerCase().includes(needle) ||
+        e.department.toLowerCase().includes(needle) ||
+        e.jobPosition.toLowerCase().includes(needle),
+    );
   }, [employees, search]);
 
-  const handleCreateEmployee = async (event: FormEvent<HTMLFormElement>) => {
+  const presentCount = employees.filter((e) => e.status === 'green').length;
+
+  const handleCreateEmployee = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setCreating(true);
-    setError(null);
-
-    try {
-      const { data, error: invokeError } = await supabase.functions.invoke('create-employee', {
-        body: employeeForm,
-      });
-
-      if (invokeError) {
-        throw new Error(invokeError.message);
-      }
-
-      setCreatedCredentials({ loginId: data.loginId, tempPassword: data.tempPassword });
-      setEmployeeForm(initialForm);
-      setShowAddEmployee(false);
-
-      const { data: employeeRows } = await (supabase.from('employees') as any)
-        .select('*')
-        .eq('company_id', me?.company_id ?? '')
-        .order('created_at', { ascending: false });
-
-      if (employeeRows) {
-        setEmployees((employeeRows as Employee[]).map((employee) => ({ ...employee, statusToday: 'yellow' })));
-      }
-    } catch (createError: any) {
-      setError(createError?.message ?? 'Could not create employee.');
-    } finally {
-      setCreating(false);
-    }
+    const newEmployee: DemoEmployee = {
+      id: `${Date.now()}`,
+      name: employeeForm.fullName,
+      email: employeeForm.email,
+      jobPosition: employeeForm.jobPosition || 'New Hire',
+      department: employeeForm.department || 'General',
+      status: 'yellow',
+    };
+    setEmployees((current) => [newEmployee, ...current]);
+    setSuccessMessage(`Employee ${newEmployee.name} created (demo).`);
+    setEmployeeForm(initialForm);
+    setShowAddEmployee(false);
   };
 
-  const handleLogout = async () => {
-    await supabase.auth.signOut();
+  const handleLogout = () => {
+    signOut();
     navigate('/login');
   };
-
-  if (loading) {
-    return <div className="dashboard-page dashboard-loading">Loading dashboard...</div>;
-  }
 
   return (
     <div className="dashboard-page">
@@ -187,14 +92,18 @@ export default function AdminDashboard() {
           </nav>
 
           <div className="dashboard-avatar-area">
-            <button className="avatar-button" type="button" onClick={() => setMenuOpen((value) => !value)} aria-label="Open profile menu">
+            <button
+              className="avatar-button"
+              type="button"
+              onClick={() => setMenuOpen((value) => !value)}
+              aria-label="Open profile menu"
+            >
               <span className="avatar-dot green" aria-hidden="true" />
-              <span className="avatar-initial">{me?.first_name?.slice(0, 1) ?? 'A'}</span>
+              <span className="avatar-initial">{me?.name?.slice(0, 1) ?? 'A'}</span>
             </button>
 
             {menuOpen && (
               <div className="avatar-menu">
-                <button type="button" onClick={() => navigate(`/profile/${me?.id ?? ''}`, { state: { isViewOnly: true } })}>My Profile</button>
                 <button type="button" onClick={handleLogout}>Log Out</button>
               </div>
             )}
@@ -204,11 +113,11 @@ export default function AdminDashboard() {
         <main className="dashboard-main">
           <section className="dashboard-hero card-surface">
             <div>
-              <div className="eyebrow">Employees</div>
-              <h1>Admin control for onboarding, status, and workforce visibility</h1>
+              <div className="eyebrow">Admin Dashboard</div>
+              <h1 className="text-balance">Welcome, {me?.name ?? 'Admin'}</h1>
               <p>
-                Register employees from here. HR creates the account, gives the generated Login ID and temporary password,
-                and the employee can sign in immediately.
+                Manage your workforce from here. {employees.length} employees total,{' '}
+                {presentCount} checked in today.
               </p>
             </div>
 
@@ -217,7 +126,7 @@ export default function AdminDashboard() {
                 <span>Search</span>
                 <input
                   type="search"
-                  placeholder="Search"
+                  placeholder="Search by name, role, or department"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />
@@ -229,34 +138,28 @@ export default function AdminDashboard() {
             </div>
           </section>
 
-          {error && <p className="dashboard-message error">{error}</p>}
-          {createdCredentials && (
+          {successMessage && (
             <div className="dashboard-message success">
-              <strong>Employee created.</strong> Share Login ID {createdCredentials.loginId} and temporary password {createdCredentials.tempPassword}.
+              <strong>{successMessage}</strong>
             </div>
           )}
 
           <section className="employee-grid">
             {filteredEmployees.map((employee) => (
-              <button
-                key={employee.id}
-                type="button"
-                className="employee-card card-surface"
-                onClick={() => navigate(`/profile/${employee.id}`, { state: { isViewOnly: true } })}
-              >
-                <span className={`status-chip ${employee.statusToday}`} aria-label={`Employee status ${employee.statusToday}`}>
-                  {employee.statusToday === 'airplane' ? '✈' : '•'}
+              <div key={employee.id} className="employee-card card-surface">
+                <span
+                  className={`status-chip ${employee.status}`}
+                  aria-label={`Status: ${employee.status === 'green' ? 'Present' : employee.status === 'yellow' ? 'Not checked in' : 'Checked out'}`}
+                >
+                  •
                 </span>
                 <div className="employee-avatar">
-                  {employee.profile_picture_url ? (
-                    <img src={employee.profile_picture_url} alt={employee.first_name} />
-                  ) : (
-                    <span>👤</span>
-                  )}
+                  <span>{employee.name.slice(0, 1)}</span>
                 </div>
-                <div className="employee-name">{employee.first_name} {employee.last_name}</div>
-                <div className="employee-meta">{employee.job_position ?? employee.department ?? employee.login_id}</div>
-              </button>
+                <div className="employee-name">{employee.name}</div>
+                <div className="employee-meta">{employee.jobPosition}</div>
+                <div className="employee-meta">{employee.department}</div>
+              </div>
             ))}
           </section>
         </main>
@@ -268,23 +171,46 @@ export default function AdminDashboard() {
             <div className="modal-head">
               <div>
                 <div className="eyebrow">Add Employee</div>
-                <h2>Create login credentials</h2>
+                <h2>New employee (demo)</h2>
               </div>
-              <button type="button" className="icon-button" onClick={() => setShowAddEmployee(false)}>✕</button>
+              <button type="button" className="icon-button" onClick={() => setShowAddEmployee(false)} aria-label="Close">
+                ✕
+              </button>
             </div>
 
             <div className="form-grid">
-              <input placeholder="Full name" value={employeeForm.fullName} onChange={(event) => setEmployeeForm((current) => ({ ...current, fullName: event.target.value }))} required />
-              <input placeholder="Work email" type="email" value={employeeForm.email} onChange={(event) => setEmployeeForm((current) => ({ ...current, email: event.target.value }))} required />
-              <input placeholder="Phone" value={employeeForm.phone} onChange={(event) => setEmployeeForm((current) => ({ ...current, phone: event.target.value }))} />
-              <input placeholder="Job position" value={employeeForm.jobPosition} onChange={(event) => setEmployeeForm((current) => ({ ...current, jobPosition: event.target.value }))} />
-              <input placeholder="Department" value={employeeForm.department} onChange={(event) => setEmployeeForm((current) => ({ ...current, department: event.target.value }))} />
-              <input placeholder="Location" value={employeeForm.location} onChange={(event) => setEmployeeForm((current) => ({ ...current, location: event.target.value }))} />
+              <input
+                placeholder="Full name"
+                value={employeeForm.fullName}
+                onChange={(event) => setEmployeeForm((c) => ({ ...c, fullName: event.target.value }))}
+                required
+              />
+              <input
+                placeholder="Work email"
+                type="email"
+                value={employeeForm.email}
+                onChange={(event) => setEmployeeForm((c) => ({ ...c, email: event.target.value }))}
+                required
+              />
+              <input
+                placeholder="Job position"
+                value={employeeForm.jobPosition}
+                onChange={(event) => setEmployeeForm((c) => ({ ...c, jobPosition: event.target.value }))}
+              />
+              <input
+                placeholder="Department"
+                value={employeeForm.department}
+                onChange={(event) => setEmployeeForm((c) => ({ ...c, department: event.target.value }))}
+              />
             </div>
 
             <div className="modal-actions">
-              <button type="button" className="secondary-button" onClick={() => setShowAddEmployee(false)}>Cancel</button>
-              <button type="submit" className="primary-button" disabled={creating}>{creating ? 'Creating...' : 'Create Employee'}</button>
+              <button type="button" className="secondary-button" onClick={() => setShowAddEmployee(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary-button">
+                Create Employee
+              </button>
             </div>
           </form>
         </div>

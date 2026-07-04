@@ -1,244 +1,131 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { getSession, signOut } from '../lib/demoAuth';
 import './Dashboard.css';
 
 interface Attendance {
-  id: string;
-  employee_id: string;
-  attendance_date: string;
-  check_in: string | null;
-  check_out: string | null;
-}
-
-interface Employee {
-  id: string;
-  user_id: string;
-  name: string;
-  email: string;
-  phone: string;
-  job_position: string;
-  avatar: string | null;
+  checkIn: string | null;
+  checkOut: string | null;
 }
 
 const EmployeeDashboard = () => {
   const navigate = useNavigate();
-  const [employee, setEmployee] = useState<Employee | null>(null);
-  const [todayAttendance, setTodayAttendance] = useState<Attendance | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const me = getSession();
+  const [attendance, setAttendance] = useState<Attendance>({ checkIn: null, checkOut: null });
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  useEffect(() => {
-    loadSelf();
-  }, []);
-
-  const loadSelf = async () => {
-    try {
-      setIsLoading(true);
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!user) {
-        navigate('/login');
-        return;
-      }
-
-      // Get employee record
-      const { data: empData, error: empError } = await supabase
-        .from('employees')
-        .select('*')
-        .eq('user_id', user.id)
-        .single();
-
-      if (empError) {
-        throw empError;
-      }
-
-      setEmployee(empData);
-
-      // Get today's attendance
-      const today = new Date().toISOString().split('T')[0];
-      const { data: attData } = await supabase
-        .from('attendance')
-        .select('*')
-        .eq('employee_id', empData.id)
-        .eq('attendance_date', today)
-        .maybeSingle();
-
-      setTodayAttendance(attData);
-    } catch (err: any) {
-      console.error('Error loading dashboard:', err);
-      setError(err.message);
-    } finally {
-      setIsLoading(false);
-    }
+  const handleCheckIn = () => {
+    console.log('[v0] handleCheckIn fired');
+    setAttendance({ checkIn: new Date().toISOString(), checkOut: null });
   };
 
-  const handleAttendance = async (action: 'check_in' | 'check_out') => {
-    try {
-      if (!employee) {
-        throw new Error('Employee not found');
-      }
-
-      const today = new Date().toISOString().split('T')[0];
-      const now = new Date().toISOString();
-
-      if (action === 'check_in') {
-        // Create new attendance record
-        const { error } = await supabase.from('attendance').insert({
-          employee_id: employee.id,
-          attendance_date: today,
-          check_in: now,
-          check_out: null,
-        });
-
-        if (error) throw error;
-      } else if (action === 'check_out') {
-        // Update existing attendance record
-        const { error } = await supabase
-          .from('attendance')
-          .update({ check_out: now })
-          .eq('employee_id', employee.id)
-          .eq('attendance_date', today);
-
-        if (error) throw error;
-      }
-
-      // Reload attendance
-      loadSelf();
-    } catch (err: any) {
-      setError(err.message || `Failed to ${action}`);
-    }
+  const handleCheckOut = () => {
+    setAttendance((current) => ({ ...current, checkOut: new Date().toISOString() }));
   };
 
-  const getStatusColor = () => {
-    if (!todayAttendance) return 'yellow';
-    if (todayAttendance.check_in && !todayAttendance.check_out) return 'green';
-    if (todayAttendance.check_out) return 'red';
-    return 'yellow';
+  const handleLogout = () => {
+    signOut();
+    navigate('/login');
   };
 
   const formatTime = (isoString: string | null) => {
     if (!isoString) return '--:--';
-    const date = new Date(isoString);
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-  if (isLoading) {
-    return (
-      <div className="dashboard-container">
-        <div className="topbar">
-          <div className="topbar-brand">
-            <span className="brand-badge">H</span>
-            <span>HRMS</span>
-          </div>
-        </div>
-        <p>Loading...</p>
-      </div>
-    );
-  }
+  const status: 'green' | 'yellow' | 'red' = !attendance.checkIn
+    ? 'yellow'
+    : attendance.checkOut
+      ? 'red'
+      : 'green';
 
-  if (error) {
-    return (
-      <div className="dashboard-container">
-        <div className="topbar">
-          <div className="topbar-brand">
-            <span className="brand-badge">H</span>
-            <span>HRMS</span>
-          </div>
-        </div>
-        <p className="error-message">{error}</p>
-      </div>
-    );
-  }
+  const statusText = !attendance.checkIn
+    ? 'Not started yet'
+    : attendance.checkOut
+      ? `Checked out at ${formatTime(attendance.checkOut)}`
+      : `Checked in at ${formatTime(attendance.checkIn)}`;
 
   return (
-    <div className="dashboard-container">
-      <div className="topbar">
-        <div className="topbar-brand">
-          <span className="brand-badge">H</span>
-          <span>HRMS</span>
-        </div>
-        <div className="topbar-right">
-          <button
-            className="logout-button"
-            onClick={() => supabase.auth.signOut().then(() => navigate('/login'))}
-          >
-            Logout
-          </button>
-        </div>
-      </div>
+    <div className="dashboard-page">
+      <div className="dashboard-shell">
+        <header className="dashboard-topbar">
+          <Link to="/" className="dashboard-brand">
+            <span className="brand-mark">H</span>
+            <span>HRMS</span>
+          </Link>
 
-      <div className="dashboard-content">
-        <section className="employee-section">
-          <div className="section-header">
-            <h1>Welcome, {employee?.name}</h1>
-          </div>
+          <nav className="dashboard-tabs" aria-label="Main dashboard tabs">
+            <button className="dashboard-tab active" type="button">My Dashboard</button>
+          </nav>
 
-          <div className="employee-card">
-            {employee?.avatar && <img src={employee.avatar} alt={employee.name} className="avatar" />}
-            <div className="card-content">
-              <h2>{employee?.name}</h2>
-              <p className="job-position">{employee?.job_position}</p>
-              <p className="contact">{employee?.email}</p>
-              <p className="contact">{employee?.phone}</p>
-            </div>
-          </div>
+          <div className="dashboard-avatar-area">
+            <button
+              className="avatar-button"
+              type="button"
+              onClick={() => setMenuOpen((value) => !value)}
+              aria-label="Open profile menu"
+            >
+              <span className={`avatar-dot ${status}`} aria-hidden="true" />
+              <span className="avatar-initial">{me?.name?.slice(0, 1) ?? 'E'}</span>
+            </button>
 
-          <div className="attendance-section">
-            <h3>Today's Attendance</h3>
-            <div className={`attendance-status status-${getStatusColor()}`}>
-              <div className="status-indicator"></div>
-              <div className="status-content">
-                <p className="status-text">
-                  {!todayAttendance
-                    ? 'Not started'
-                    : todayAttendance.check_in && !todayAttendance.check_out
-                    ? `Checked in at ${formatTime(todayAttendance.check_in)}`
-                    : `Checked out at ${formatTime(todayAttendance.check_out)}`}
-                </p>
-              </div>
-            </div>
-
-            {todayAttendance && (
-              <div className="attendance-times">
-                <div className="time-row">
-                  <span>Check In:</span>
-                  <span className="time">{formatTime(todayAttendance.check_in)}</span>
-                </div>
-                {todayAttendance.check_out && (
-                  <div className="time-row">
-                    <span>Check Out:</span>
-                    <span className="time">{formatTime(todayAttendance.check_out)}</span>
-                  </div>
-                )}
+            {menuOpen && (
+              <div className="avatar-menu">
+                <button type="button" onClick={handleLogout}>Log Out</button>
               </div>
             )}
+          </div>
+        </header>
 
-            <div className="button-group">
-              {!todayAttendance ? (
-                <button
-                  className="attendance-button check-in"
-                  onClick={() => handleAttendance('check_in')}
-                >
-                  Check In →
+        <main className="dashboard-main">
+          <section className="dashboard-hero card-surface">
+            <div className="profile-shell">
+              <div className="employee-avatar large">
+                <span>{me?.name?.slice(0, 1) ?? 'E'}</span>
+              </div>
+              <div>
+                <div className="eyebrow">Employee Dashboard</div>
+                <h2 className="text-balance">Welcome, {me?.name ?? 'Employee'}</h2>
+                <p className="helper-copy">{me?.jobPosition} · {me?.department}</p>
+                <p className="helper-copy">{me?.email}</p>
+              </div>
+            </div>
+          </section>
+
+          <section className="dashboard-hero card-surface">
+            <div>
+              <div className="eyebrow">Today&apos;s Attendance</div>
+              <div className="inline-status">
+                <span className={`status-pill ${status}`}>{statusText}</span>
+              </div>
+            </div>
+
+            <div className="form-grid">
+              <div>
+                <p className="helper-copy"><strong>Check In:</strong> {formatTime(attendance.checkIn)}</p>
+              </div>
+              <div>
+                <p className="helper-copy"><strong>Check Out:</strong> {formatTime(attendance.checkOut)}</p>
+              </div>
+            </div>
+
+            <div className="toolbar-row">
+              {!attendance.checkIn ? (
+                <button className="primary-button check-button" type="button" onClick={handleCheckIn}>
+                  Check In
                 </button>
-              ) : !todayAttendance.check_out ? (
-                <button
-                  className="attendance-button check-out"
-                  onClick={() => handleAttendance('check_out')}
-                >
-                  Check Out →
+              ) : !attendance.checkOut ? (
+                <button className="primary-button check-button" type="button" onClick={handleCheckOut}>
+                  Check Out
                 </button>
               ) : (
-                <button className="attendance-button disabled" disabled>
+                <button className="secondary-button check-button" type="button" disabled>
                   Already checked out today
                 </button>
               )}
             </div>
-          </div>
-        </section>
+          </section>
+        </main>
       </div>
     </div>
   );

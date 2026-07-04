@@ -1,55 +1,33 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
+import { signIn } from '../lib/demoAuth';
 import './Auth.css';
 
 const SignIn = () => {
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setIsLoading(true);
 
-    try {
-      const { data, error: signInError } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
+    const user = signIn(username, password);
 
-      if (signInError) {
-        throw signInError;
-      }
-
-      if (data.user) {
-        // Check if user has an employee record
-        const { data: employee } = await supabase
-          .from('employees')
-          .select('role, must_change_password')
-          .eq('user_id', data.user.id)
-          .single();
-
-        if (employee?.must_change_password) {
-          navigate('/set-password');
-        } else if (employee?.role === 'admin') {
-          navigate('/admin');
-        } else if (employee?.role === 'employee') {
-          navigate('/employee');
-        } else {
-          // First time admin setup
-          navigate('/admin');
-        }
-      }
-    } catch (err: any) {
-      setError(err.message || 'Sign in failed. Please check your credentials.');
-    } finally {
-      setIsLoading(false);
+    if (!user) {
+      setError('Invalid credentials. Try admin/admin123 or employee/employee123.');
+      return;
     }
+
+    navigate(user.role === 'admin' ? '/admin' : '/employee');
+  };
+
+  const fillDemo = (u: string, p: string) => {
+    setUsername(u);
+    setPassword(p);
+    setError(null);
   };
 
   return (
@@ -60,20 +38,29 @@ const SignIn = () => {
             <span className="brand-badge">H</span>
             <span>HRMS</span>
           </Link>
-          <h1>Welcome back to your <span>team's hub</span></h1>
-          <p>Sign in with your email and password to access your dashboard.</p>
+          <h1>Welcome back to your <span>team&apos;s hub</span></h1>
+          <p>Sign in with a demo account to access your dashboard.</p>
+          <div className="demo-credentials">
+            <p><strong>Demo accounts:</strong></p>
+            <button type="button" className="demo-chip" onClick={() => fillDemo('admin', 'admin123')}>
+              Admin — admin / admin123
+            </button>
+            <button type="button" className="demo-chip" onClick={() => fillDemo('employee', 'employee123')}>
+              Employee — employee / employee123
+            </button>
+          </div>
         </section>
 
         <section className="auth-panel">
           <form onSubmit={handleSubmit} className="auth-form">
             <div className="form-group">
-              <label htmlFor="email">Email Address</label>
+              <label htmlFor="username">Username</label>
               <input
-                id="email"
-                type="email"
-                placeholder="you@company.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                id="username"
+                type="text"
+                placeholder="admin or employee"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
                 required
               />
             </div>
@@ -93,26 +80,18 @@ const SignIn = () => {
                   type="button"
                   className="toggle-password"
                   onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
-                  {showPassword ? '🙈' : '👁️'}
+                  {showPassword ? 'Hide' : 'Show'}
                 </button>
               </div>
             </div>
 
             {error && <div className="error-message">{error}</div>}
 
-            <button
-              type="submit"
-              className="auth-button"
-              disabled={isLoading}
-            >
-              {isLoading ? 'Signing in...' : 'Sign in'}
+            <button type="submit" className="auth-button">
+              Sign in
             </button>
-
-            <div className="auth-links">
-              <Link to="/forgot-password" className="link">Forgot password?</Link>
-              <span>Don't have an account? <Link to="/registration" className="link">Register here</Link></span>
-            </div>
           </form>
         </section>
       </div>

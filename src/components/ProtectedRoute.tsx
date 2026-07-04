@@ -23,7 +23,7 @@ const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
       const { data: employee, error } = await supabase
         .from('employees')
         .select('must_change_password')
-        .eq('id', session.user.id)
+        .eq('user_id', session.user.id)
         .single();
 
       if (error || !employee) {

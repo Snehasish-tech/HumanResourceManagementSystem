@@ -7,6 +7,9 @@ import SetPassword from './pages/SetPassword';
 import AuthCallback from './pages/AuthCallback';
 import AdminDashboard from './pages/AdminDashboard';
 import EmployeeDashboard from './pages/EmployeeDashboard';
+import ProfilePage from './pages/ProfilePage';
+import AttendanceModule from './pages/AttendanceModule';
+import LeaveModule from './pages/LeaveModule';
 import ContactPage from './pages/ContactPage';
 import ProtectedRoute from './components/ProtectedRoute';
 import NotFound from './pages/NotFound';
@@ -47,6 +50,22 @@ const router = createBrowserRouter([
   {
     path: '/employee',
     element: <ProtectedRoute><EmployeeDashboard /></ProtectedRoute>,
+  },
+  {
+    path: '/dashboard',
+    element: <ProtectedRoute><AdminDashboard /></ProtectedRoute>,
+  },
+  {
+    path: '/profile/:employeeId',
+    element: <ProtectedRoute><ProfilePage /></ProtectedRoute>,
+  },
+  {
+    path: '/attendance',
+    element: <ProtectedRoute><AttendanceModule /></ProtectedRoute>,
+  },
+  {
+    path: '/leave',
+    element: <ProtectedRoute><LeaveModule /></ProtectedRoute>,
   },
   {
     path: '*',
